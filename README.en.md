@@ -50,7 +50,10 @@ Admin-only: `sensor.kf_rec_early_skips`, `..._early_skip_rate`,
 `sensor.kf_warm`, `sensor.kf_audiobooks`.
 
 Progress is `processed_items / total_items`. While `total_items` is 0, the
-value is `None` rather than 0 %, so dashboards don't flash zeros.
+value is `None` rather than 0 %, so dashboards don't flash zeros. A phase
+that has never run reports status `idle`; the coordinator keeps the last
+terminal result per phase because `/api/scan/runs` in Brain 0.5.10 returns
+only the latest 1000 raw rows before collapsing batches.
 
 ### Buttons
 

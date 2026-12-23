@@ -161,9 +161,11 @@ class BrainRunStatus(BrainSensorBase, SensorEntity):
         return active_run(self._runs, self._phase) or latest_run(self._runs, self._phase)
 
     @property
-    def native_value(self) -> str | None:
+    def native_value(self) -> str:
+        # «Неизвестно» для фазы, которая ни разу не запускалась, неинформативно:
+        # показываем честное idle, а при появлении запуска — реальный статус.
         run = self._target
-        return run.get("status") if run else None
+        return str(run.get("status") or "idle") if run else "idle"
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

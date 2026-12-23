@@ -62,6 +62,13 @@ class BrainCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._entry = entry
         self._user_id = user_id
         self._is_admin = is_admin
+        # /api/scan/runs в Brain 0.5.10 отдаёт только последние 1000 сырых
+        # строк до свёртки цепочек — длинные пачки CLAP/Сонара могут
+        # вытеснить из ответа последние запуски других фаз. Держим last-known
+        # терминальный результат по каждой фазе, чтобы сенсоры не сбрасывались
+        # в «Неизвестно». Активные (running/queued) запуски не кэшируем:
+        # они всегда приходят только из свежего ответа.
+        self._last_runs: dict[str, dict[str, Any]] = {}
 
     async def _optional(self, name: str, coro: Any, fallback: Any) -> Any:
         """Необязательный эндпоинт: сбой не должен ронять весь опрос."""
@@ -110,6 +117,20 @@ class BrainCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         if not isinstance(data.get("runs"), list):
             data["runs"] = []
+
+        fresh = data["runs"]
+        for run in fresh:
+            phase = run.get("phase") if isinstance(run, dict) else None
+            status = str(run.get("status") or "")
+            if phase and status not in ("queued", "running"):
+                self._last_runs[str(phase)] = run
+        # свежие запуски побеждают кэш; для фаз, выпавших из окна 1000 строк,
+        # подставляем последний известный терминальный результат
+        seen_phases = {r.get("phase") for r in fresh if isinstance(r, dict)}
+        merged = list(fresh) + [
+            run for phase, run in self._last_runs.items() if phase not in seen_phases
+        ]
+        data["runs"] = merged
         return data
 
 
