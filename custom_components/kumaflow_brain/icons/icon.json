@@ -2,12 +2,16 @@
   "services": {
     "generate_daily": "service:kumaflow_brain.generate_daily",
     "my_wave": "service:kumaflow_brain.my_wave",
-    "start_scan": "service:kumaflow_brain.start_scan"
+    "wave": "service:kumaflow_brain.wave",
+    "preset": "service:kumaflow_brain.preset",
+    "start_scan": "service:kumaflow_brain.start_scan",
+    "clap_search": "service:kumaflow_brain.clap_search"
   },
   "entity": {
     "sensor": {
       "health": { "default": "mdi:heart-pulse" },
       "tracks": { "default": "mdi:music-note-multiple" },
+      "token_is_admin": { "default": "mdi:shield-key" },
 
       "library_progress": { "default": "mdi:folder-search" },
       "library_status": { "default": "mdi:state-machine" },
@@ -21,6 +25,14 @@
       "clap_status": { "default": "mdi:state-machine" },
       "clap_finished": { "default": "mdi:clock-check" },
 
+      "clap_audio_progress": { "default": "mdi:ear-hearing" },
+      "clap_audio_status": { "default": "mdi:state-machine" },
+      "clap_audio_finished": { "default": "mdi:clock-check" },
+
+      "sonar_progress": { "default": "mdi:radar" },
+      "sonar_status": { "default": "mdi:state-machine" },
+      "sonar_finished": { "default": "mdi:clock-check" },
+
       "lyrics_progress": { "default": "mdi:file-document-outline" },
       "lyrics_status": { "default": "mdi:state-machine" },
       "lyrics_finished": { "default": "mdi:clock-check" },
@@ -29,13 +41,36 @@
       "clusters_status": { "default": "mdi:state-machine" },
       "clusters_finished": { "default": "mdi:clock-check" },
 
-      "token_is_admin": { "default": "mdi:shield-key" }
+      "reconcile_progress": { "default": "mdi:database-sync" },
+      "reconcile_status": { "default": "mdi:state-machine" },
+      "reconcile_finished": { "default": "mdi:clock-check" },
+
+      "now_playing_title": { "default": "mdi:music-note" },
+      "now_playing_artist": { "default": "mdi:account-music" },
+      "now_playing_player": { "default": "mdi:speaker" },
+      "now_playing_source": { "default": "mdi:source-branch" },
+
+      "rec_early_skips": { "default": "mdi:skip-previous" },
+      "rec_early_skip_rate": { "default": "mdi:chart-line" },
+      "rec_completion_rate": { "default": "mdi:check-circle-outline" },
+      "rec_likes": { "default": "mdi:heart" },
+
+      "recall": { "default": "mdi:brain" },
+      "ranker": { "default": "mdi:brain" },
+      "warm": { "default": "mdi:brain" },
+      "audiobooks": { "default": "mdi:book-play" }
     },
     "button": {
       "generate_daily": { "default": "mdi:playlist-plus" },
       "scan_library": { "default": "mdi:folder-search" },
       "run_analysis": { "default": "mdi:waveform" },
-      "my_wave": { "default": "mdi:waves" }
+      "clap_audio": { "default": "mdi:ear-hearing" },
+      "sonar": { "default": "mdi:radar" },
+      "resume": { "default": "mdi:play-circle-outline" },
+      "my_wave": { "default": "mdi:waves" },
+      "wave_calm": { "default": "mdi:leaf" },
+      "wave_energetic": { "default": "mdi:lightning-bolt" },
+      "wave_workout": { "default": "mdi:dumbbell" }
     }
   }
 }

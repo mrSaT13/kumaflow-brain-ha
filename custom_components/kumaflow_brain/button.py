@@ -2,14 +2,12 @@
 
 Главная из постановки — ручной запуск генерации ежедневного плейлиста.
 Она сделана страховкой на случай, если встроенный крон не сработает.
-Это подтверждается разбором: в deploy/docker-compose.yml сервиса
-scheduler нет вообще, а timezone в CronTrigger не передаётся
-(scheduler.py:46), так что джоб может сработать не в то время.
+Кнопка бьёт в POST /api/playlists/generate-daily (а не /api/cron/{id}/run):
+крон-вариант отвечает {"queued": true} и результата не возвращает,
+а generate-daily выполняет работу в текущем запросе.
 
-Кнопка бьёт в POST /api/playlists/generate-daily (server/app/api/playlists.py:205),
-а не в POST /api/cron/{id}/run: крон-вариант отвечает {"queued": true}
-и результата не возвращает (cron.py:98-104), а generate-daily выполняет
-работу в текущем запросе. Иначе нажатие в HA ничего бы не сообщило.
+В 1.1.0 добавлены кнопки новых фаз (CLAP-аудио, Сонар, «Продолжить»)
+и быстрые пилюли волны.
 """
 
 from __future__ import annotations
@@ -25,7 +23,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import DOMAIN
 from .api import BrainClient, BrainError
-from .const import CONF_TOKEN_IS_ADMIN, CONF_USER_ID
+from .const import CONF_TOKEN_IS_ADMIN, CONF_USER_ID, WAVE_BUTTON_PRESETS
 
 _LOG = logging.getLogger(__name__)
 
@@ -46,12 +44,14 @@ class BrainButton(ButtonEntity):
         icon: str,
         endpoint: str,
         json_body: dict | None = None,
+        params: dict | None = None,
         device_class: str | None = None,
     ) -> None:
         self.hass = hass
         self._client = client
         self._endpoint = endpoint
         self._json = json_body
+        self._params = params
         self._attr_unique_id = f"{entry.entry_id}_{key}"
         self._attr_name = name
         self._attr_icon = icon
@@ -74,7 +74,7 @@ class BrainButton(ButtonEntity):
     async def async_press(self) -> None:
         try:
             result = await self._client.request(
-                "POST", self._endpoint, json=self._json, timeout=600
+                "POST", self._endpoint, json=self._json, params=self._params, timeout=600
             )
         except BrainError as err:
             raise HomeAssistantError(f"Мозг ответил ошибкой: {err}") from err
@@ -89,7 +89,7 @@ def _brief(result) -> str:
     if result is None:
         return "пустой ответ"
     if isinstance(result, dict):
-        keep = ("status", "users", "ok", "playlist_id", "id", "queued", "job_id", "tracks")
+        keep = ("status", "users", "ok", "playlist_id", "id", "queued", "job_id", "tracks", "limit")
         picked = {k: v for k, v in result.items() if k in keep}
         return repr(picked) if picked else f"ключи: {sorted(result)[:8]}"
     return repr(result)[:200]
@@ -101,52 +101,37 @@ async def async_setup_entry(
     data = hass.data[DOMAIN][entry.entry_id]
     client: BrainClient = data["client"]
     user_id: str | None = data.get(CONF_USER_ID)
-    is_admin: bool = bool(entry.data.get(CONF_TOKEN_IS_ADMIN))
+    is_admin: bool = bool(data.get("is_admin") or entry.data.get(CONF_TOKEN_IS_ADMIN))
 
-    # Кнопки запуска задач в мозге помечены require_admin
-    # (server/app/api/scan.py:98-156). Без админского токена они дают
-    # 403 при каждом нажатии, поэтому не создаём их вовсе: отсутствие
-    # кнопки понятнее, чем кнопка, которая всегда падает.
+    # Кнопки запуска задач в мозге помечены require_admin. Без админского
+    # токена они дают 403 при каждом нажатии, поэтому не создаём их вовсе.
+    entities: list[ButtonEntity] = []
     if is_admin:
-        entities: list[ButtonEntity] = [
-            BrainButton(
-                hass,
-                entry,
-                client,
-                "scan_library",
-                "Сканировать библиотеку",
-                "mdi:folder-search",
-                "/api/scan/library",
-            ),
-            BrainButton(
-                hass,
-                entry,
-                client,
-                "run_analysis",
-                "Запустить sonic-анализ",
-                "mdi:waveform",
-                "/api/scan/analysis",
-            ),
-        ]
+        entities.extend([
+            BrainButton(hass, entry, client, "scan_library", "Сканировать библиотеку",
+                        "mdi:folder-search", "/api/scan/library"),
+            BrainButton(hass, entry, client, "run_analysis", "Запустить sonic-анализ",
+                        "mdi:waveform", "/api/scan/analysis"),
+            BrainButton(hass, entry, client, "clap_audio", "CLAP-аудио",
+                        "mdi:ear-hearing", "/api/scan/clap-audio"),
+            BrainButton(hass, entry, client, "sonar", "Сонар (отпечатки)",
+                        "mdi:radar", "/api/sonar/enroll"),
+            BrainButton(hass, entry, client, "resume", "Продолжить задачу",
+                        "mdi:play-circle-outline", "/api/scan/resume"),
+        ])
     else:
         _LOG.warning(
             "Кнопки запуска задач не созданы: токен без прав админа. "
-            "Укажи BRAIN_API_TOKEN из окружения сервиса backend мозга."
+            "Нужен BRAIN_API_TOKEN или токен со скоупом admin "
+            "(Настройки → API-токены мозга)."
         )
-        entities = []
 
     # Дневной плейлист: generate-daily НЕ помечен require_admin,
     # поэтому кнопка работает с обычным токеном.
     entities.append(
         BrainButton(
-            hass,
-            entry,
-            client,
-            "generate_daily",
-            "Сгенерировать дневной плейлист",
-            "mdi:playlist-plus",
-            "/api/playlists/generate-daily",
-            json_body={"n": 30},
+            hass, entry, client, "generate_daily", "Сгенерировать дневной плейлист",
+            "mdi:playlist-plus", "/api/playlists/generate-daily", json_body={"n": 30},
         )
     )
 
@@ -155,15 +140,18 @@ async def async_setup_entry(
     if user_id:
         entities.append(
             BrainButton(
-                hass,
-                entry,
-                client,
-                "my_wave",
-                "Сгенерировать мою волну",
-                "mdi:waves",
-                "/api/wave/continue",
+                hass, entry, client, "my_wave", "Сгенерировать мою волну",
+                "mdi:waves", "/api/wave/continue",
                 json_body={"user_id": user_id, "queue": [], "count": 20, "settings": {}},
             )
         )
+        for key, name, icon, pill in WAVE_BUTTON_PRESETS:
+            settings = {"activity": pill} if pill in ("workout", "rest", "sleep", "party") else {"mood": pill}
+            entities.append(
+                BrainButton(
+                    hass, entry, client, key, name, icon, "/api/wave/continue",
+                    json_body={"user_id": user_id, "queue": [], "count": 20, "settings": settings},
+                )
+            )
 
     async_add_entities(entities)

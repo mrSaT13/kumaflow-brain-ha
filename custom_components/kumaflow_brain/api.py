@@ -1,17 +1,22 @@
-"""Асинхронный клиент API KumaFlow Brain.
+"""Асинхронный клиент API KumaFlow Brain 0.5.10.
 
-Эндпоинты сверены с kumaflow-brain-main 0.2.4:
-  GET  /api/health            server/app/api/status.py:7
-  GET  /api/scan/runs                server/app/api/scan.py
-  POST /api/scan/library             запуск сканирования библиотеки
-  POST /api/scan/analysis            запуск sonic-анализа
-  POST /api/playlists/generate-daily server/app/api/playlists.py:205
-  POST /api/wave/continue            server/app/api/wave.py
-  GET  /api/users/{id}/profile       server/app/api/users.py
+Эндпоинты сверены с kumaflow-brain 0.5.10:
+  GET  /api/health                     проверка связи (только {"status": "ok"})
+  GET  /api/version                    версия мозга
+  GET  /api/library/overview           счётчики библиотеки
+  GET  /api/scan/runs                  прогресс и статусы фоновых задач
+  GET  /api/now-playing                «сейчас играет» + next-N
+  GET  /api/rec-metrics                метрики рекомендаций (admin)
+  GET  /api/settings/heavy             статус recall/ranker/warm (admin)
+  GET  /api/audiobooks/health          статус Audiobookshelf
+  POST /api/scan/* /api/sonar/enroll   запуск задач (admin)
+  POST /api/playlists/generate-daily   дневной плейлист
+  POST /api/wave/continue /preset      волна и пилюли
+  POST /api/analysis/search-by-text    CLAP/keyword-поиск
 
 Авторизация: Bearer-токен. В мозге это либо BRAIN_API_TOKEN из окружения
-(роль admin), либо токен из таблицы api_tokens со скоупами
-(server/app/core/auth.py, models.py:523).
+(legacy env, admin), либо токен из таблицы api_tokens со скоупами
+(включая admin-скоуп, созданный в Настройки → API-токены).
 """
 
 from __future__ import annotations
@@ -50,6 +55,7 @@ class BrainClient:
         path: str,
         *,
         json: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
         timeout: int = API_TIMEOUT,
     ) -> Any:
         url = f"{self._base}{path}"
@@ -59,6 +65,7 @@ class BrainClient:
                 url,
                 headers=self._headers(),
                 json=json,
+                params=params,
                 timeout=aiohttp.ClientTimeout(total=timeout),
             ) as resp:
                 body = await resp.text()
@@ -78,51 +85,78 @@ class BrainClient:
     async def health(self) -> dict[str, Any]:
         return await self.request("GET", "/api/health")
 
+    async def version(self) -> dict[str, Any]:
+        """Версия мозга: GET /api/health больше её не отдаёт."""
+        return await self.request("GET", "/api/version")
+
+    async def overview(self) -> dict[str, Any]:
+        """Счётчики библиотеки: tracks/albums/artists/analyzed_tracks."""
+        return await self.request("GET", "/api/library/overview")
+
     async def probe_admin(self) -> bool:
         """Есть ли у токена права админа. Без побочных эффектов.
 
-        В мозге require_admin проверяет поле is_admin, а оно True ТОЛЬКО
-        у BRAIN_API_TOKEN из окружения (server/app/core/auth.py:60, 129).
-        Токен из веб-интерфейса админом не станет никогда, даже если у
-        него в скоупах написано admin.
-
-        Проба идёт на GET /api/settings/tokens: роутер settings помечен
-        require_admin (api/settings.py:12), а путь не открытый — значит
-        обычный токен получит 403, а админский 200 со списком. Метод
-        ничего не меняет, в отличие от всех admin-POST в scan.py.
+        В 0.5.10 require_admin пропускает:
+          * legacy BRAIN_API_TOKEN из env;
+          * DB-токен со скоупом "admin" (Настройки → API-токены).
+        Проверка идёт на GET /api/settings/ — роутер settings целиком под
+        require_admin и НЕ входит в OPEN_PATHS / bootstrap-пути (в отличие
+        от /api/settings/tokens, который в 0.5.10 открыт для первого входа).
         """
         try:
-            await self.request("GET", "/api/settings/tokens")
+            await self.request("GET", "/api/settings/")
         except BrainError as err:
-            if "403" in str(err):
+            text = str(err)
+            if "401" in text or "403" in text:
                 return False
             # Другая ошибка — это не про права, а про связь
             raise
         return True
 
-    async def scan_runs(self, limit: int = 20) -> list[dict[str, Any]]:
-        """Последние запуски. Формат ответа — {runs: [...]}."""
-        data = await self.request("GET", f"/api/scan/runs?limit={limit}")
+    async def scan_runs(self) -> list[dict[str, Any]]:
+        """Последние запуски (мозг сам сворачивает цепочки пачек).
+
+        Формат ответа — {runs: [...]}; параметр limit в 0.5.10 игнорируется.
+        """
+        data = await self.request("GET", "/api/scan/runs")
         if isinstance(data, dict):
             return data.get("runs") or []
         return data or []
 
+    async def start_scan(self, endpoint: str) -> Any:
+        return await self.request("POST", endpoint, timeout=LONG_TIMEOUT)
+
     async def start_library_scan(self) -> Any:
-        return await self.request("POST", "/api/scan/library", timeout=LONG_TIMEOUT)
+        return await self.start_scan("/api/scan/library")
 
     async def start_analysis(self) -> Any:
-        return await self.request("POST", "/api/scan/analysis", timeout=LONG_TIMEOUT)
+        return await self.start_scan("/api/scan/analysis")
+
+    async def start_clap_audio(self) -> Any:
+        return await self.start_scan("/api/scan/clap-audio")
+
+    async def start_sonar(self, limit: int = 0) -> Any:
+        return await self.request(
+            "POST", "/api/sonar/enroll", params={"limit": limit}, timeout=LONG_TIMEOUT
+        )
+
+    async def resume_run(self) -> Any:
+        return await self.start_scan("/api/scan/resume")
 
     async def generate_daily(self, n: int = 30) -> Any:
         """Синхронный вариант, в отличие от POST /api/cron/{id}/run.
 
-        Cron-вариант отвечает {"queued": true} и результата не возвращает
-        (server/app/api/cron.py:98-104), а generate-daily выполняет работу
-        в текущем запросе (playlists.py:205-210). Для кнопки в HA нужен
-        именно он — иначе нажатие ничего не сообщит.
+        Cron-вариант отвечает {"queued": true} и результата не возвращает,
+        а generate-daily выполняет работу в текущем запросе. Для кнопки
+        в HA нужен именно он — иначе нажатие ничего не сообщит.
         """
         return await self.request(
             "POST", "/api/playlists/generate-daily", json={"n": n}, timeout=LONG_TIMEOUT
+        )
+
+    async def wave_preset(self, user_id: str, preset: str) -> Any:
+        return await self.request(
+            "POST", "/api/wave/preset", json={"user_id": user_id, "preset": preset}
         )
 
     async def wave_continue(
@@ -143,6 +177,30 @@ class BrainClient:
             },
             timeout=LONG_TIMEOUT,
         )
+
+    async def search_by_text(self, q: str, top_k: int = 20) -> Any:
+        """CLAP-поиск по смыслу с fallback на keyword."""
+        return await self.request(
+            "POST", "/api/analysis/search-by-text", json={"q": q, "top_k": top_k}
+        )
+
+    async def now_playing(self, user_id: str | None = None) -> Any:
+        params: dict[str, Any] = {}
+        if user_id:
+            params["user_id"] = user_id
+        return await self.request("GET", "/api/now-playing/", params=params)
+
+    async def rec_metrics(self, days: int = 30, user_id: str | None = None) -> Any:
+        params: dict[str, Any] = {"days": days}
+        if user_id:
+            params["user_id"] = user_id
+        return await self.request("GET", "/api/rec-metrics", params=params)
+
+    async def heavy_status(self) -> Any:
+        return await self.request("GET", "/api/settings/heavy")
+
+    async def audiobooks_health(self) -> Any:
+        return await self.request("GET", "/api/audiobooks/health")
 
     async def user_ids(self) -> list[dict[str, Any]]:
         data = await self.request("GET", "/api/users/")

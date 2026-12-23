@@ -5,7 +5,8 @@
 [![License][license-badge]](LICENSE)
 
 Интеграция [KumaFlow Brain](https://github.com/mrSaT13/kumaflow-brain) для
-Home Assistant: сенсоры прогресса фоновых задач и кнопки ручного запуска.
+Home Assistant: прогресс фоновых задач, «сейчас играет», метрики рекомендаций,
+кнопки и сервисы для ручного и голосового управления.
 
 [hacs]: https://github.com/mrSaT13/kumaflow-brain-ha
 [hacs-badge]: https://img.shields.io/badge/HACS-Custom-41BDF5.svg
@@ -17,71 +18,91 @@ Home Assistant: сенсоры прогресса фоновых задач и �
 
 ---
 
-Показывает, как продвигаются сканирование библиотеки, sonic-анализ,
-эмбеддинги и кластеризация — и позволяет запускать их вручную.
-
-Работает поверх готового API мозга, без изменений на стороне KumaFlow
-Brain. Внешних зависимостей нет.
+Сверено с **KumaFlow Brain 0.5.10**. Работает поверх готового API мозга,
+без изменений на стороне Brain. Внешних зависимостей нет (`aiohttp` из ядра HA).
 
 ## Возможности
 
 ### Сенсоры
 
-17 сенсоров от одного устройства **KumaFlow Brain**.
-
-Общие:
+Базовые:
 
 | entity_id | Описание |
 |---|---|
 | `sensor.kf_health` | доступность мозга: `1` — отвечает, `0` — нет |
-| `sensor.kf_tracks` | треков в библиотеке |
+| `sensor.kf_version` (атрибут `sw_version` устройства) | версия мозга из `/api/version` |
+| `sensor.kf_tracks` | треков в библиотеке (из `/api/library/overview`) |
+| `sensor.kf_token_is_admin` | права токена: `admin` / `limited` |
 
-Прогресс фоновых задач — по три сенсора на фазу:
+Прогресс фоновых задач — по три сенсора на фазу (8 фаз):
+
+| Фаза | progress / status / finished |
+|---|---|
+| Сканирование библиотеки | `sensor.kf_library_progress`, `..._status`, `..._finished` |
+| Sonic-анализ | `sensor.kf_analysis_progress`, `..._status`, `..._finished` |
+| CLAP-текст | `sensor.kf_clap_progress`, `..._status`, `..._finished` |
+| CLAP-аудио | `sensor.kf_clap_audio_progress`, `..._status`, `..._finished` |
+| Сонар | `sensor.kf_sonar_progress`, `..._status`, `..._finished` |
+| Тексты треков | `sensor.kf_lyrics_progress`, `..._status`, `..._finished` |
+| Кластеры | `sensor.kf_clusters_progress`, `..._status`, `..._finished` |
+| Сверка Navidrome | `sensor.kf_reconcile_progress`, `..._status`, `..._finished` |
+
+У прогресса есть атрибуты `phase`, `status`, `running`, `processed_items`,
+`total_items`, `started_at`, `finished_at`, `error`, `chained_from` — из них
+удобно строить дашборд. Мозг сам сворачивает цепочки пачек CLAP/Сонара
+в одну строку, поэтому прогресс не «прыгает» между пачками.
+
+«Сейчас играет» (появляются, если указан `ID пользователя`):
 
 | entity_id | Описание |
 |---|---|
-| `sensor.kf_library_progress` | сканирование библиотеки, % |
-| `sensor.kf_library_status` | статус прогона: `queued` / `running` / `done` / `error` |
-| `sensor.kf_library_finished` | время окончания |
-| `sensor.kf_analysis_progress` | sonic-анализ, % |
-| `sensor.kf_analysis_status` | статус sonic-анализа |
-| `sensor.kf_analysis_finished` | время окончания |
-| `sensor.kf_clap_progress` | CLAP-эмбеддинги, % |
-| `sensor.kf_clap_status` | статус |
-| `sensor.kf_clap_finished` | время окончания |
-| `sensor.kf_lyrics_progress` | тексты треков, % |
-| `sensor.kf_lyrics_status` | статус |
-| `sensor.kf_lyrics_finished` | время окончания |
-| `sensor.kf_clusters_progress` | кластеризация, % |
-| `sensor.kf_clusters_status` | статус |
-| `sensor.kf_clusters_finished` | время окончания |
+| `sensor.kf_now_playing_title` | текущий трек |
+| `sensor.kf_now_playing_artist` | артист |
+| `sensor.kf_now_playing_player` | устройство/плеер из живого слота |
+| `sensor.kf_now_playing_source` | `live` / `navidrome` / `idle` / `no-server` |
 
-У прогресса есть атрибуты `phase`, `status`, `running`,
-`processed_items`, `total_items`, `error` — из них удобно строить
-дашборд.
+Метрики и статусы (появляются при админ-токене):
 
-Прогресс считается как `processed_items / total_items`. Пока задача
-только создана и `total_items` ещё 0, значение — `None`, а не 0 %,
-чтобы в дашборде не мигали нули.
+| entity_id | Описание |
+|---|---|
+| `sensor.kf_rec_early_skips` | ранние скипы (<30 с) за 30 дней |
+| `sensor.kf_rec_early_skip_rate` | доля ранних скипов, % |
+| `sensor.kf_rec_completion_rate` | дослушивания, % |
+| `sensor.kf_rec_likes` | лайки за 30 дней |
+| `sensor.kf_recall` / `sensor.kf_ranker` / `sensor.kf_warm` | статус тяжёлых функций: `on` / `off` / `unavailable` |
+| `sensor.kf_audiobooks` | подключение Audiobookshelf: `available` / `disabled` / `error` |
+
+Прогресс считается как `processed_items / total_items`. Пока задача только
+создана и `total_items` ещё 0, значение — `None`, а не 0 %, чтобы в дашборде
+не мигали нули.
 
 ### Кнопки
 
-| entity_id | Действие |
-|---|---|
-| `button.kf_generate_daily` | сгенерировать дневной плейлист |
-| `button.kf_scan_library` | сканировать библиотеку |
-| `button.kf_run_analysis` | запустить sonic-анализ |
-| `button.kf_my_wave` | сгенерировать «Мою волну» (нужен ID пользователя) |
+| entity_id | Действие | Условие |
+|---|---|---|
+| `button.kf_generate_daily` | сгенерировать дневной плейлист | всегда |
+| `button.kf_my_wave` | «Моя волна» | `ID пользователя` |
+| `button.kf_wave_calm` | волна: спокойная | `ID пользователя` |
+| `button.kf_wave_energetic` | волна: энергичная | `ID пользователя` |
+| `button.kf_wave_workout` | волна: тренировка | `ID пользователя` |
+| `button.kf_scan_library` | сканировать библиотеку | админ-токен |
+| `button.kf_run_analysis` | sonic-анализ | админ-токен |
+| `button.kf_clap_audio` | CLAP-аудио | админ-токен |
+| `button.kf_sonar` | снять отпечатки Сонара | админ-токен |
+| `button.kf_resume` | продолжить прерванную задачу | админ-токен |
 
 ### Сервисы
 
-Для автоматизаций YAML:
+Реально зарегистрированы (в 1.0.4 были только описаны в `services.yaml`):
 
 | service | Действие |
 |---|---|
 | `kumaflow_brain.generate_daily` | дневной плейлист, `n` треков (по умолчанию 30) |
 | `kumaflow_brain.my_wave` | волна, `count`, `mood`, `activity` |
-| `kumaflow_brain.start_scan` | запуск скана, `kind`: `library` / `analysis` |
+| `kumaflow_brain.wave` | пресет `preset` + `mood`/`activity`/`count`, возвращает очередь |
+| `kumaflow_brain.preset` | сохранить пилюлю `preset` на сервере |
+| `kumaflow_brain.start_scan` | запуск задачи, `kind`: `library` / `analysis` / `lyrics` / `clusters` / `collab` / `smart` / `clap` / `clap_audio` / `sonar` / `reconcile` / `resume` |
+| `kumaflow_brain.clap_search` | поиск по смыслу: `q`, `top_k` |
 
 ## Установка
 
@@ -93,6 +114,9 @@ Brain. Внешних зависимостей нет.
 3. Открой **HACS → Интеграции**, найди **KumaFlow Brain**,
    нажми **Скачать**
 4. **Перезагрузи Home Assistant**
+
+Иконка берётся из `brand/` (та же, что у мозга: белый медведь в наушниках) —
+в HACS и в Home Assistant 2026.3+ она отображается из локальных brand-ассетов.
 
 ### Вручную
 
@@ -110,23 +134,20 @@ cp -r custom_components/kumaflow_brain <config>/custom_components/
 | Поле | Значение | Обязательно |
 |---|---|---|
 | Адрес мозга | `http://<хост>:8000` | да |
-| Токен | `BRAIN_API_TOKEN` | да |
+| Токен | `BRAIN_API_TOKEN` или admin-токен из веб-UI | да |
 | ID пользователя | ID юзера из профиля | нет |
 
-Токен берётся из переменной `BRAIN_API_TOKEN` в окружении сервиса
-`backend` либо создаётся в веб-интерфейсе мозга
-(Настройки → API-токены).
+> **Нужен токен со скоупом `admin`** для кнопок запуска задач, метрик и
+> статусов тяжёлых функций. Проверка прав идёт по `GET /api/settings/`.
+> При первом запуске 0.5.x без `BRAIN_API_TOKEN` первый админ-токен
+> создаётся по одноразовому `BOOTSTRAP CODE` из лога
+> `docker compose logs backend | grep BOOTSTRAP`.
+> Мастер настройки сохранится и с обычным токеном, но кнопки и
+> admin-сенсоры будут недоступны.
 
-> **Нужен токен со скоупом `admin`.** Настройка сохранится и с обычным
-> токеном — проверка соединения идёт по `/api/health`, который
-> доступен всем. Но кнопки работают на запись и получат `403`.
-
-`ID пользователя` нужен только для кнопки «Моя волна». Возьми его из
-адреса страницы волны в веб-интерфейсе мозга или из
+`ID пользователя` нужен для кнопок «Моя волна» и сенсоров «сейчас играет».
+Возьми его из адреса страницы волны в веб-интерфейсе мозга или из
 `GET /api/users/`.
-
-Связь проверяется при вводе: если адрес или токен неверны, мастер
-покажет ошибку и ничего не сохранит.
 
 ## Использование
 
@@ -136,50 +157,49 @@ cp -r custom_components/kumaflow_brain <config>/custom_components/
 type: vertical-stack
 cards:
   - type: entities
-    title: KumaFlow Brain
-    show_header_toggle: false
+    title: 🎵 Сейчас играет · KumaFlow
     entities:
-      - entity: sensor.kf_health
-        name: Мозг на связи
-      - entity: sensor.kf_tracks
-        name: Треков
-      - type: divider
-      - entity: sensor.kf_library_progress
-        name: Сканирование
-        type: gauge:
-          severity: green
-          min: 0
-          max: 100
-      - entity: sensor.kf_analysis_progress
-        name: Sonic-анализ
-        type: gauge:
-          severity: green
-          min: 0
-          max: 100
+      - entity: sensor.kf_now_playing_title
+        name: Трек
+      - entity: sensor.kf_now_playing_artist
+        name: Исполнитель
+      - entity: sensor.kf_now_playing_source
+        name: Источник
+      - entity: sensor.kf_rec_early_skips
+        name: Ранние скипы (30д)
 
   - type: grid
+    columns: 3
     cards:
       - type: button
+        entity: button.kf_wave_calm
+        name: calm
+      - type: button
+        entity: button.kf_wave_energetic
+        name: драйв
+      - type: button
         entity: button.kf_generate_daily
-        name: Дневной плейлист
-        show_name: true
-        layout_options:
-          grid_columns: 3
-          grid_rows: 1
-      - type: button
-        entity: button.kf_scan_library
-        name: Сканировать
-        show_name: true
-        layout_options:
-          grid_columns: 3
-          grid_rows: 1
-      - type: button
-        entity: button.kf_run_analysis
-        name: Sonic-анализ
-        show_name: true
-        layout_options:
-          grid_columns: 3
-          grid_rows: 1
+        name: Дневной
+
+  - type: entities
+    title: 🧠 Мозг
+    entities:
+      - entity: sensor.kf_clap_audio_progress
+        name: CLAP-аудио
+        type: gauge
+        severity: green
+        min: 0
+        max: 100
+      - entity: sensor.kf_sonar_progress
+        name: Сонар
+        type: gauge
+        severity: green
+        min: 0
+        max: 100
+      - entity: sensor.kf_recall
+        name: Recall
+      - entity: sensor.kf_audiobooks
+        name: Audiobookshelf
 ```
 
 ### Автоматизация
@@ -206,43 +226,58 @@ actions:
 Второй триггер нужен для случая, когда Home Assistant запустился после
 мозга: сенсор доступности станет `1` и автоматизация отработает.
 
+### Голосовая автоматизация через сервисы
+
+```yaml
+alias: «Включи спокойную волну»
+mode: single
+triggers:
+  - trigger: conversation
+    command: "включи спокойную волну"
+actions:
+  - service: kumaflow_brain.wave
+    data:
+      preset: calm
+      count: 20
+```
+
 ## Как это работает
 
-Интеграция опрашивает мозг раз в 15 секунд — тот же интервал, что
-использует веб-интерфейс KumaFlow Brain. Используемые эндпоинты:
+Интеграция опрашивает мозг раз в 15 секунд. Используемые эндпоинты:
 
 | Эндпоинт | Зачем |
 |---|---|
-| `GET /api/health` | проверка связи при настройке, датчик доступности |
-| `GET /api/scan/runs` | прогресс и статусы фоновых задач |
-| `POST /api/scan/library` | кнопка сканирования |
-| `POST /api/scan/analysis` | кнопка sonic-анализа |
+| `GET /api/health` | проверка связи, датчик доступности |
+| `GET /api/version` | версия мозга (`sw_version` устройства) |
+| `GET /api/library/overview` | счётчик треков |
+| `GET /api/scan/runs` | прогресс и статусы всех фаз (уже свёрнутые цепочки) |
+| `GET /api/now-playing/` | «сейчас играет» + источник |
+| `GET /api/rec-metrics` | метрики рекомендаций (admin) |
+| `GET /api/settings/heavy` | recall / ranker / warm (admin) |
+| `GET /api/audiobooks/health` | статус Audiobookshelf |
+| `POST /api/scan/*`, `/api/sonar/enroll` | запуск задач (admin) |
 | `POST /api/playlists/generate-daily` | кнопка дневного плейлиста |
-| `POST /api/wave/continue` | кнопка «Моя волна» |
+| `POST /api/wave/continue`, `/preset` | волна и пилюли |
+| `POST /api/analysis/search-by-text` | поиск по смыслу |
 
 Кнопка дневного плейлиста обращается к `generate-daily`, а не к
 `/api/cron/{id}/run`: первый выполняет работу в текущем запросе и
-возвращает результат, второй только ставит задачу в очередь RQ и
-отвечает `{"queued": true}`. Для кнопки важна обратная связь, поэтому
-выбран первый. Операция занимает минуты, таймаут клиента — 600 с.
+возвращает результат, второй только ставит задачу в очередь RQ.
+Операция занимает минуты, таймаут клиента — 600 с.
 
 ## Ограничения
 
-- **Кнопка «Моя волна»** появляется, только если заполнен
-  `ID пользователя`
-- **Нет сенсоров «сейчас играет»** — в мозге есть `/api/now-playing`,
-  но интеграция его не читает
-- **Нет графиков** — `long-term statistics` не реализованы
-- **Обновление раз в 15 секунд** — сенсоры не пушат изменения,
-  HA видит их по опросу
+- **Воспроизведение** остаётся за плеером / Music Assistant: интеграция
+  управляет очередью и задачами, но не играет mp3 сама (у мозга нет
+  прокси-стрима для аудио).
+- **Нет графиков** — `long-term statistics` не реализованы.
+- **Обновление раз в 15 секунд** — сенсоры не пушат изменения.
 
 ## Требования
 
-- Home Assistant **2024.8** или новее
-- KumaFlow Brain с доступным `GET /api/health`
-- Токен со скоупом `admin` — для кнопок
-
-Внешние зависимости не добавляются: используется `aiohttp` из ядра HA.
+- Home Assistant **2024.8** или новее; для локальной иконки `brand/` — **2026.3+**
+- KumaFlow Brain **0.5.10+** с доступным `GET /api/health`
+- Токен со скоупом `admin` для кнопок и admin-сенсоров
 
 ## Разработка
 
@@ -255,17 +290,20 @@ cd kumaflow-brain-ha
 
 ```
 custom_components/kumaflow_brain/
-├── __init__.py       координатор, платформы
+├── __init__.py       координатор, регистрация сервисов
+├── api.py            асинхронный клиент мозга 0.5.10
 ├── config_flow.py    мастер настройки
-├── api.py            асинхронный клиент мозга
 ├── sensor.py         сенсоры
 ├── button.py         кнопки
-├── const.py          домен, дефолты, фазы
-└── services.yaml     сервисы для автоматизаций
+├── services.py       обработчики сервисов
+├── const.py          домен, дефолты, фазы, эндпоинты
+├── services.yaml     описания сервисов для автоматизаций
+├── brand/            иконка интеграции (та же, что у мозга)
+└── icons/icon.json   иконки сущностей (ключи должны совпадать с кодом)
 ```
 
 Добавить сенсор новой фазы: добавить константу в `const.py`, затем
-кортеж в `RUN_SENSOR_SETS` в `sensor.py` и ключ в `icons/icon.json`.
+кортеж в `RUN_SENSOR_SETS` в `sensor.py` и ключи в `icons/icon.json`.
 Ключи в `icon.json` должны совпадать с ключами в коде.
 
 ## Лицензия

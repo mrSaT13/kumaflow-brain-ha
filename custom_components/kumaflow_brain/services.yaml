@@ -20,8 +20,7 @@ generate_daily:
 my_wave:
   name: Сгенерировать мою волну
   description: >
-    Получить новую подборку «Моя волна» без ожидания и вернуть её
-    в атрибуты ответа сервиса.
+    Получить новую подборку «Моя волна» и вернуть её в ответе сервиса.
   fields:
     count:
       name: Сколько треков
@@ -56,12 +55,55 @@ my_wave:
       selector:
         text:
 
+wave:
+  name: Волна с пилюлей
+  description: >
+    Применить пресет (опционально) и получить очередь «Моей волны»
+    с заданным настроением или занятием. Возвращает ответ мозга.
+  fields:
+    preset:
+      name: Пресет
+      description: calm / energetic / happy / sad / work / road / sport / sleep / party / auto
+      required: false
+      selector:
+        text:
+    mood:
+      name: Настроение
+      required: false
+      selector:
+        text:
+    activity:
+      name: Занятие
+      required: false
+      selector:
+        text:
+    count:
+      name: Сколько треков
+      required: false
+      default: 20
+      selector:
+        number:
+          min: 5
+          max: 50
+          step: 5
+          mode: box
+
+preset:
+  name: Задать пресет волны
+  description: Сохранить пилюлю настроения/занятия на сервере.
+  fields:
+    preset:
+      name: Пресет
+      required: true
+      selector:
+        text:
+
 start_scan:
-  name: Запустить сканирование
-  description: Ручной запуск сканирования библиотеки.
+  name: Запустить задачу мозга
+  description: Ручной запуск фоновой задачи (нужен админ-токен).
   fields:
     kind:
-      name: Что сканировать
+      name: Что запустить
       required: false
       default: library
       selector:
@@ -71,3 +113,41 @@ start_scan:
               value: library
             - label: Sonic-анализ
               value: analysis
+            - label: Тексты треков
+              value: lyrics
+            - label: Кластеры
+              value: clusters
+            - label: Коллаборативная
+              value: collab
+            - label: Умные плейлисты
+              value: smart
+            - label: CLAP-текст
+              value: clap
+            - label: CLAP-аудио
+              value: clap_audio
+            - label: Сонар (отпечатки)
+              value: sonar
+            - label: Сверка Navidrome
+              value: reconcile
+            - label: Продолжить прерванную задачу
+              value: resume
+
+clap_search:
+  name: Поиск по смыслу (CLAP)
+  description: Текстовый поиск через CLAP-эмбеддинги с fallback на keyword.
+  fields:
+    q:
+      name: Запрос
+      description: Например, «меланхоличный инди для дождливого вечера»
+      required: true
+      selector:
+        text:
+    top_k:
+      name: Сколько результатов
+      required: false
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 50
+          mode: box

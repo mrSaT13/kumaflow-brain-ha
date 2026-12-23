@@ -66,10 +66,10 @@ class BrainConfigFlow(ConfigFlow, domain=DOMAIN):
 
             if not is_admin:
                 _LOG.warning(
-                    "Токен без прав админа: кнопки запуска задач будут "
-                    "возвращать 403. Нужен BRAIN_API_TOKEN из окружения "
-                    "сервиса backend мозга — токены из веб-интерфейса "
-                    "админом не являются (server/app/core/auth.py)."
+                    "Токен без прав админа: кнопки запуска задач и часть сенсоров "
+                    "не будут доступны. Нужен BRAIN_API_TOKEN из окружения сервиса "
+                    "backend или admin-токен из Настройки → API-токены мозга "
+                    "(первый токен создаётся по BOOTSTRAP CODE из лога backend)."
                 )
 
             return self.async_create_entry(
